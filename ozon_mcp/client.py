@@ -1,6 +1,7 @@
 """HTTP-клиенты для Ozon Seller API и Performance API."""
 
 import asyncio
+import calendar
 import re
 import httpx
 from datetime import datetime, timedelta, timezone
@@ -58,34 +59,56 @@ class OzonSellerClient:
         """GET /v1/actions — список доступных акций."""
         return await self._get("/v1/actions")
 
+    # С 19.10.2026 Ozon отключил v1-методы товаров в акциях. Отличия v2: ответ
+    # без обёртки `result`, цены — объекты {"amount": "990", "currency": "RUB"},
+    # `last_id` — строка, `limit` не больше 100.
     async def actions_candidates(self, action_id: int, limit: int = 100, last_id: str = "") -> dict:
-        """POST /v1/actions/candidates — товары-кандидаты в акцию."""
-        body = {"action_id": action_id, "limit": limit}
+        """POST /v2/actions/candidates — товары-кандидаты в акцию."""
+        body: dict[str, Any] = {"action_id": action_id, "limit": min(limit, 100)}
         if last_id:
             body["last_id"] = last_id
-        return await self._post("/v1/actions/candidates", body)
+        return await self._post("/v2/actions/candidates", body)
 
     async def actions_products(self, action_id: int, limit: int = 100, last_id: str = "") -> dict:
-        """POST /v1/actions/products — товары уже в акции."""
-        body = {"action_id": action_id, "limit": limit}
+        """POST /v2/actions/products — товары уже в акции."""
+        body: dict[str, Any] = {"action_id": action_id, "limit": min(limit, 100)}
         if last_id:
             body["last_id"] = last_id
-        return await self._post("/v1/actions/products", body)
+        return await self._post("/v2/actions/products", body)
 
     async def actions_products_activate(
         self, action_id: int, products: list[dict]
     ) -> dict:
-        """POST /v1/actions/products/activate — добавить товары в акцию."""
+        """POST /v1/actions/products/update — добавить товары в акцию или изменить цену.
+
+        Замена /v1/actions/products/activate. Цена уходит объектом с валютой:
+        число или строка в `action_price` превращаются в него сами, валюта берётся
+        из `currency` товара, по умолчанию RUB. Ответ: `active_product_ids`,
+        `deactivated_product_ids`, `rejected`, `warnings`.
+        """
+        items = []
+        for product in products:
+            item = {k: v for k, v in product.items() if k != "currency"}
+            price = item.get("action_price")
+            if price is not None and not isinstance(price, dict):
+                item["action_price"] = {
+                    "amount": str(price), "currency": product.get("currency") or "RUB",
+                }
+            items.append(item)
         return await self._post(
-            "/v1/actions/products/activate",
-            {"action_id": action_id, "products": products},
+            "/v1/actions/products/update", {"action_id": action_id, "products": items},
         )
 
     async def actions_products_deactivate(self, action_id: int, product_ids: list[int]) -> dict:
-        """POST /v1/actions/products/deactivate — убрать товары из акции."""
+        """POST /v2/actions/products/deactivate — убрать товары из акции.
+
+        Для «Эластичного бустинга» и «Максимального бустинга» не подходит: там товар
+        выходит из акции, когда через actions_products_activate ему ставят
+        `action_price` не ниже лимита акции.
+        """
         return await self._post(
-            "/v1/actions/products/deactivate",
-            {"action_id": action_id, "product_ids": product_ids},
+            "/v2/actions/products/deactivate",
+            {"action_id": action_id, "product_ids": [str(p) for p in product_ids]},
         )
 
     # ── Собственные акции продавца (/v1/seller-actions/*) ──
@@ -372,8 +395,36 @@ class OzonSellerClient:
         return collected
 
     async def finance_realization(self, month: int, year: int) -> dict:
-        """POST /v2/finance/realization — отчёт о реализации за месяц (v1 удалён)."""
-        return await self._post("/v2/finance/realization", {"month": month, "year": year})
+        """Отчёты о реализации за месяц — файлами XLSX.
+
+        /v2/finance/realization отключается 17.01.2027 и уже не отдаёт отчёты,
+        сформированные после 01.11.2026. Новый порядок из трёх шагов:
+          1. /v1/report/finance/realization/list — номера отчётов за период;
+          2. /v1/report/finance/realization/number/create — код отчёта по номеру;
+          3. /v1/report/info — статус и ссылка на файл.
+        За месяц отчётов бывает несколько. Файл готовится не мгновенно: если
+        `status` ещё не success, повторите report_info с тем же `code`.
+        """
+        last_day = calendar.monthrange(year, month)[1]
+        found = await self._post("/v1/report/finance/realization/list", {
+            "from": f"{year:04d}-{month:02d}-01",
+            "to": f"{year:04d}-{month:02d}-{last_day:02d}",
+        })
+        reports = []
+        for report in found.get("reports") or []:
+            created = await self._post(
+                "/v1/report/finance/realization/number/create", {"number": report.get("number")})
+            entry = {**report, "code": created.get("code") or ""}
+            if entry["code"]:
+                info = (await self.report_info(entry["code"])).get("result") or {}
+                entry.update({k: info.get(k) for k in ("status", "file", "error", "expires_at")})
+            reports.append(entry)
+        return {
+            "source": "/v1/report/finance/realization/list",
+            "note": ("Отчёты отдаются файлами XLSX по ссылке file. Если file пуст, отчёт ещё "
+                     "формируется: повторите ozon_report_info с этим code."),
+            "reports": reports,
+        }
 
     async def finance_mutual_settlement(self, date: str) -> dict:
         """POST /v1/finance/mutual-settlement — отчёт о взаиморасчётах (date: YYYY-MM)."""
@@ -441,15 +492,13 @@ class OzonSellerClient:
         """POST /v1/finance/products/buyout — выкупленные товары за период."""
         return await self._post("/v1/finance/products/buyout", {"date_from": date_from, "date_to": date_to})
 
-    async def finance_cash_flow(
-        self, date_from: str, date_to: str, page: int = 1, page_size: int = 50
-    ) -> dict:
-        """POST /v1/finance/cash-flow-statement/list — движение средств."""
-        return await self._post(
-            "/v1/finance/cash-flow-statement/list",
-            {"date": {"from": date_from, "to": date_to}, "with_details": True,
-             "page": page, "page_size": page_size},
-        )
+    async def finance_cash_flow(self, date_from: str, date_to: str) -> dict:
+        """Совместимость: движение средств теперь отдаёт /v1/finance/balance.
+
+        /v1/finance/cash-flow-statement/list Ozon отключает 03.02.2027. Период в
+        новом методе — не больше 30 дней, даты в формате YYYY-MM-DD.
+        """
+        return await self.finance_balance(date_from[:10], date_to[:10])
 
     # ── Рейтинг ───────────────────────────────────────────
     async def rating_summary(self) -> dict:
@@ -468,13 +517,16 @@ class OzonSellerClient:
         self, sku: list[int] | None = None, limit: int = 50, sort_dir: str = "DESC",
         last_id: str | None = None
     ) -> dict:
-        """POST /v1/review/list — список отзывов."""
-        body: dict[str, Any] = {"limit": limit, "sort_dir": sort_dir}
+        """POST /v2/review/list — список отзывов (v1 устарел).
+
+        Фильтры лежат в `filters`; статусы отзыва в v2 — NEW, VIEWED, PROCESSED.
+        """
+        body: dict[str, Any] = {"limit": min(limit, 100), "sort_dir": sort_dir}
         if sku:
-            body["sku"] = sku
+            body["filters"] = {"skus": [str(s) for s in sku]}
         if last_id:
             body["last_id"] = last_id
-        return await self._post("/v1/review/list", body)
+        return await self._post("/v2/review/list", body)
 
     async def review_comment_create(self, review_id: str, text: str) -> dict:
         """POST /v1/review/comment/create — ответить на отзыв."""
@@ -485,12 +537,12 @@ class OzonSellerClient:
         return await self._post("/v1/review/comment/list", {"review_id": review_id, "limit": limit})
 
     async def review_count(self) -> dict:
-        """POST /v1/review/count — количество отзывов (обработанные/необработанные)."""
-        return await self._post("/v1/review/count", {})
+        """POST /v2/review/count — количество отзывов: new, viewed, processed, total."""
+        return await self._post("/v2/review/count", {})
 
-    async def review_comment_delete(self, review_id: str, comment_id: str) -> dict:
-        """POST /v1/review/comment/delete — удалить ответ на отзыв."""
-        return await self._post("/v1/review/comment/delete", {"review_id": review_id, "comment_id": comment_id})
+    async def review_comment_delete(self, comment_id: str, sku: int) -> dict:
+        """POST /v2/review/comment/delete — удалить ответ на отзыв (sku обязателен)."""
+        return await self._post("/v2/review/comment/delete", {"comment_id": comment_id, "sku": sku})
 
     # ── Аналитика ──────────────────────────────────────────
     async def analytics_data(
@@ -623,17 +675,21 @@ class OzonSellerClient:
 
     async def product_info_stocks(
         self, offer_id: list[str] | None = None, product_id: list[int] | None = None,
-        limit: int = 100, last_id: str = "",
+        limit: int = 100, cursor: str = "",
     ) -> dict:
-        """POST /v4/product/info/stocks — остатки по товарам FBO/FBS."""
-        body: dict[str, Any] = {"limit": limit, "last_id": last_id}
-        filt: dict[str, Any] = {}
+        """POST /v4/product/info/stocks — остатки по товарам FBO/FBS.
+
+        `filter` обязателен, пагинация курсорная. Общее число — `total_items`:
+        поле `total` Ozon отключил 07.12.2026.
+        """
+        filt: dict[str, Any] = {"visibility": "ALL"}
         if offer_id:
             filt["offer_id"] = offer_id
         if product_id:
-            filt["product_id"] = product_id
-        if filt:
-            body["filter"] = filt
+            filt["product_id"] = [str(p) for p in product_id]
+        body: dict[str, Any] = {"filter": filt, "limit": limit}
+        if cursor:
+            body["cursor"] = cursor
         return await self._post("/v4/product/info/stocks", body)
 
     async def product_certificate_list(
@@ -657,9 +713,24 @@ class OzonSellerClient:
         """POST /v1/product/update/offer-id — обновить артикулы."""
         return await self._post("/v1/product/update/offer-id", {"update_offer_id": update_offer_id})
 
-    async def product_update_images(self, product_id: int, images: list[str]) -> dict:
-        """POST /v1/product/pictures/import — обновить изображения."""
-        return await self._post("/v1/product/pictures/import", {"product_id": product_id, "images": images})
+    async def product_update_images(self, images: list[str], offer_id: str = "",
+                                    product_id: int = 0) -> dict:
+        """POST /v2/product/pictures/import — обновить изображения (v1 отключён 01.10.2026).
+
+        Передавать нужно ВСЕ изображения карточки: прежние стираются. v2 принимает
+        только артикул, поэтому по product_id он сначала находится через
+        /v3/product/info/list. Ответ — `task_id`, статус смотрят в product_import_info.
+        """
+        if not offer_id:
+            if not product_id:
+                raise ValueError("product_update_images: укажите offer_id или product_id.")
+            info = await self.product_info_list([product_id])
+            items = info.get("items") or []
+            offer_id = (items[0].get("offer_id") if items else "") or ""
+            if not offer_id:
+                raise ValueError(f"product_update_images: товар {product_id} не найден.")
+        return await self._post("/v2/product/pictures/import",
+                                {"items": [{"offer_id": offer_id, "images": images}]})
 
     async def product_info_description(self, offer_id: str) -> dict:
         """POST /v1/product/info/description — описание товара."""
@@ -690,18 +761,21 @@ class OzonSellerClient:
         return await self._post("/v1/product/info/discounted", {"discounted_skus": [str(s) for s in discounted_skus]})
 
     # ── Заказы FBO ─────────────────────────────────────────
-    async def posting_fbo_list(
-        self, since: str, to: str, limit: int = 50, offset: int = 0
-    ) -> dict:
+    async def posting_fbo_list(self, since: str, to: str, limit: int = 50, cursor: str = "") -> dict:
         """POST /v3/posting/fbo/list — заказы FBO.
 
-        /v2 отключается 31.08.2026 (issue #6). Контракт запроса тот же.
+        Как и у FBS, v3 — не переименование v2: `postings` на верхнем уровне,
+        пагинация курсорная (`has_next`, `cursor`), сортировка — `sort_dir`.
         """
-        return await self._post(
-            "/v3/posting/fbo/list",
-            {"dir": "DESC", "filter": {"since": since, "to": to},
-             "limit": limit, "offset": offset, "with": {"analytics_data": True}},
-        )
+        body: dict[str, Any] = {
+            "sort_dir": "DESC",
+            "filter": {"since": since, "to": to},
+            "limit": min(limit, 100),
+            "with": {"analytics_data": True},
+        }
+        if cursor:
+            body["cursor"] = cursor
+        return await self._post("/v3/posting/fbo/list", body)
 
     # ── Заказы FBS ─────────────────────────────────────────
     async def posting_fbs_list(
@@ -715,7 +789,9 @@ class OzonSellerClient:
           * `postings` лежат на ВЕРХНЕМ уровне, а не под `result`;
           * пагинация КУРСОРНАЯ: в ответе `has_next` и `cursor`, параметра
             `offset` больше нет — следующую страницу берут, передав `cursor`
-            из предыдущего ответа.
+            из предыдущего ответа;
+          * в запросе `sort_dir` вместо `dir` и массив `filter.statuses` вместо
+            строки `filter.status`; `limit` не больше 100.
         Если разбирать ответ как в v3 (`d["result"]["postings"]`), получится
         пустой список и ложный вывод «заказов нет».
 
@@ -723,13 +799,13 @@ class OzonSellerClient:
         своём кабинете: обе версии вернули одни и те же 17 отправлений.
         """
         body: dict[str, Any] = {
-            "dir": "DESC",
+            "sort_dir": "DESC",
             "filter": {"since": since, "to": to},
-            "limit": limit,
+            "limit": min(limit, 100),
             "with": {"analytics_data": True, "financial_data": True},
         }
         if status:
-            body["filter"]["status"] = status
+            body["filter"]["statuses"] = [status]
         if cursor:
             body["cursor"] = cursor
         return await self._post("/v4/posting/fbs/list", body)
@@ -749,52 +825,35 @@ class OzonSellerClient:
     async def posting_fbs_unfulfilled(
         self, limit: int = 100, cutoff_from: str = "", cutoff_to: str = "", cursor: str = ""
     ) -> dict:
-        """Несобранные заказы FBS — через POST /v4/posting/fbs/list.
+        """POST /v4/posting/fbs/unfulfilled/list — несобранные заказы FBS.
 
-        Отдельного метода больше нет: /v3/posting/fbs/unfulfilled/list отключается
-        31.08.2026, и прямой замены Ozon не предложил (issue #6). Поэтому несобранные
-        отправления выбираются из общего списка фильтром по статусам
-        awaiting_packaging и awaiting_deliver.
+        Ответ — как у /v4/posting/fbs/list: `postings` на верхнем уровне, курсорная
+        пагинация (`has_next`, `cursor`). Без фильтра по статусам метод вернул бы и
+        доставляемые, и отменённые отправления, поэтому берём только UNFULFILLED_STATUSES.
 
-        Ответ — как у /v4/posting/fbs/list: `postings` на верхнем уровне,
-        курсорная пагинация (`has_next`, `cursor`).
-
-        Отличие от прежнего поведения: старый метод не требовал периода, а v4
-        требует `filter.since`/`filter.to`. Если период не задан, берём последние
-        30 дней — этого хватает, чтобы покрыть любой несобранный заказ.
+        Период задаётся крайним сроком сборки (cutoff). По умолчанию — от 30 дней
+        назад до 30 дней вперёд: срок сборки свежего заказа ещё в будущем.
         """
+        now = datetime.now(timezone.utc)
         body: dict[str, Any] = {
-            "dir": "ASC",
-            "limit": limit,
+            "sort_dir": "ASC",
+            "filter": {
+                "cutoff_from": cutoff_from or (now - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "cutoff_to": cutoff_to or (now + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "statuses": list(self.UNFULFILLED_STATUSES),
+            },
+            "limit": min(limit, 100),
             "with": {"analytics_data": True, "financial_data": True},
         }
-        if cutoff_from and cutoff_to:
-            flt: dict[str, Any] = {"cutoff_from": cutoff_from, "cutoff_to": cutoff_to}
-        else:
-            now = datetime.now(timezone.utc)
-            flt = {
-                "since": (now - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "to": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            }
-        flt["status"] = list(self.UNFULFILLED_STATUSES)
-        body["filter"] = flt
         if cursor:
             body["cursor"] = cursor
-        return await self._post("/v4/posting/fbs/list", body)
+        return await self._post("/v4/posting/fbs/unfulfilled/list", body)
 
     async def posting_fbs_package_label(self, posting_numbers: list[str]) -> dict:
         """POST /v2/posting/fbs/package-label — этикетки отправлений (синхронно, PDF base64)."""
         return await self._post("/v2/posting/fbs/package-label", {"posting_number": posting_numbers})
 
-    async def posting_fbs_act_create(self, containers_count: int = 1) -> dict:
-        """POST /v2/posting/fbs/act/create — создать акт приёма-передачи.
-
-        ⚠️ Ozon отключает 07.09.2026. Замена — carriage_create + carriage_approve.
-        """
-        return await self._post("/v2/posting/fbs/act/create", {"containers_count": containers_count})
-
-    async def carriage_create(self, delivery_method_id: int, departure_date: str = "",
-                              containers_count: int = 1) -> dict:
+    async def carriage_create(self, delivery_method_id: int, departure_date: str = "") -> dict:
         """POST /v1/carriage/create — создать отгрузку (замена акта приёма-передачи).
 
         ⚠️ У этой ручки нет обязательных полей на стороне Ozon: пустое тело `{}` —
@@ -809,42 +868,44 @@ class OzonSellerClient:
                 "carriage_create: укажите delivery_method_id. Без него Ozon создаст "
                 "отгрузку по всем доступным отправлениям — это необратимо."
             )
-        body: dict[str, Any] = {
-            "delivery_method_id": delivery_method_id,
-            "containers_count": containers_count,
-        }
+        body: dict[str, Any] = {"delivery_method_id": delivery_method_id}
         if departure_date:
             body["departure_date"] = departure_date
         return await self._post("/v1/carriage/create", body)
 
-    async def carriage_delivery_list(self, limit: int = 50, offset: int = 0) -> dict:
+    async def carriage_delivery_list(self, limit: int = 50, cursor: str = "") -> dict:
         """POST /v2/carriage/delivery/list — методы доставки и их отгрузки.
 
         Отсюда берётся delivery_method_id для carriage_create: без него отгрузку
-        создавать нельзя, а больше он нигде не отдаётся.
+        создавать нельзя. Пагинация курсорная: `has_next` и `cursor` из ответа.
         """
-        return await self._post("/v2/carriage/delivery/list", {"limit": limit, "offset": offset})
+        body: dict[str, Any] = {"limit": limit}
+        if cursor:
+            body["cursor"] = cursor
+        return await self._post("/v2/carriage/delivery/list", body)
 
     async def action_auto_add_products(self, action_id: int, auto_add_date: str,
                                        limit: int = 50, offset: int = 0) -> dict:
-        """POST /v1/actions/auto-add/products/list — товары, которые Ozon добавит в акцию сам."""
-        return await self._post("/v1/actions/auto-add/products/list", {
+        """POST /v2/actions/auto-add/products/list — товары, которые Ozon добавит в акцию сам."""
+        return await self._post("/v2/actions/auto-add/products/list", {
             "action_id": action_id, "auto_add_date": auto_add_date,
             "limit": limit, "offset": offset,
         })
 
     async def action_auto_add_candidates(self, action_id: int, auto_add_date: str,
                                          limit: int = 50, offset: int = 0) -> dict:
-        """POST /v1/actions/auto-add/products/candidates — кандидаты на автодобавление."""
-        return await self._post("/v1/actions/auto-add/products/candidates", {
+        """POST /v2/actions/auto-add/products/candidates — кандидаты на автодобавление."""
+        return await self._post("/v2/actions/auto-add/products/candidates", {
             "action_id": action_id, "auto_add_date": auto_add_date,
             "limit": limit, "offset": offset,
         })
 
-    async def action_auto_add_delete(self, action_id: int, product_ids: list[int]) -> dict:
-        """POST /v1/actions/auto-add/products/delete — убрать товары из автодобавления."""
-        return await self._post("/v1/actions/auto-add/products/delete", {
-            "action_id": action_id, "product_id": product_ids,
+    async def action_auto_add_delete(self, action_id: int, auto_add_date: str,
+                                     product_ids: list[int]) -> dict:
+        """POST /v2/actions/auto-add/products/delete — убрать товары из автодобавления."""
+        return await self._post("/v2/actions/auto-add/products/delete", {
+            "action_id": action_id, "auto_add_date": auto_add_date,
+            "product_ids": [str(p) for p in product_ids],
         })
 
     async def carriage_approve(self, carriage_id: int) -> dict:
@@ -908,8 +969,12 @@ class OzonSellerClient:
         return await self._post("/v1/supply-order/status/counter", {})
 
     async def supply_order_timeslots(self, supply_order_id: int) -> dict:
-        """POST /v1/supply-order/timeslot/get — доступные таймслоты поставки."""
-        return await self._post("/v1/supply-order/timeslot/get", {"supply_order_id": supply_order_id})
+        """POST /v2/supply-order/timeslot/list — доступные таймслоты поставки.
+
+        v1/timeslot/get отключён 19.08.2026. Слоты теперь в `timeslots_info.timeslots`,
+        причины запрета на перенос — в `timeslot_change_forbidden`.
+        """
+        return await self._post("/v2/supply-order/timeslot/list", {"order_id": supply_order_id})
 
     # ── Возвраты ───────────────────────────────────────────
     # /v3/returns/company/fbo|fbs OBSOLETE → единый /v1/returns/list.
@@ -1042,9 +1107,12 @@ class OzonSellerClient:
         """POST /v2/warehouse/list — список складов FBS (v1 — obsolete)."""
         return await self._post("/v2/warehouse/list", {})
 
-    async def delivery_method_list(self, limit: int = 50, offset: int = 0) -> dict:
-        """POST /v2/delivery-method/list — методы доставки (v1 — obsolete)."""
-        return await self._post("/v2/delivery-method/list", {"limit": limit, "offset": offset})
+    async def delivery_method_list(self, limit: int = 50, cursor: str = "") -> dict:
+        """POST /v2/delivery-method/list — методы доставки. Пагинация курсорная, limit до 100."""
+        body: dict[str, Any] = {"limit": min(limit, 100)}
+        if cursor:
+            body["cursor"] = cursor
+        return await self._post("/v2/delivery-method/list", body)
 
     # ── Отчёты ─────────────────────────────────────────────
     async def report_list(self, page: int = 1, page_size: int = 50, report_type: str = "") -> dict:

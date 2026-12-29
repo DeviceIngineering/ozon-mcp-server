@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.DeviceIngineering/ozon-mcp-server",
-  "description": "Ozon Seller & Performance API, 156 tools; responses trimmed 476k to 64k tokens.",
+  "description": "Ozon Seller & Performance API, 155 tools; responses trimmed 476k to 64k tokens.",
   "repository": {
     "url": "https://github.com/DeviceIngineering/ozon-mcp-server",
     "source": "github"

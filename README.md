@@ -10,12 +10,12 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-[![MCP tools](https://img.shields.io/badge/MCP%20tools-156-orange.svg)](docs/tools.md)
+[![MCP tools](https://img.shields.io/badge/MCP%20tools-155-orange.svg)](docs/tools.md)
 [![PyPI](https://img.shields.io/pypi/v/ozon-mcp-server.svg)](https://pypi.org/project/ozon-mcp-server/)
 [![Transport](https://img.shields.io/badge/transport-stdio%20%7C%20SSE-lightgrey.svg)](#how-it-works)
 
 Run your Ozon stores straight from a chat with an AI assistant: prices, promos,
-advertising, orders, returns, reviews, finances — 156 tools on top of the Ozon
+advertising, orders, returns, reviews, finances — 155 tools on top of the Ozon
 Seller API and Performance API (Ozon is Russia's largest marketplace; the Seller
 API covers catalogue and operations, the Performance API covers paid ads).
 Built for sellers who run **more than one store**: every call takes a `shop_id`,
@@ -28,7 +28,7 @@ Selling on Wildberries too? There is the same server for WB —
 [wb-mcp-server](https://github.com/DeviceIngineering/wb-mcp-server).
 
 This is the author's own working tool: more than five months of daily use, around
-twenty seller accounts, 156 tools. It gets updated when he needs it updated — see
+twenty seller accounts, 155 tools. It gets updated when he needs it updated — see
 [Updates and support](#updates-and-support) for what that means for you.
 
 > The per-client installation guides in `docs/` are currently **Russian only**.
@@ -414,7 +414,7 @@ A single Docker container running a FastAPI application that is both the MCP
 server and the web UI.
 
 - **`ozon_mcp/server.py`** — the MCP server itself. The `TOOLS` list describes all
-  156 tools (name, description, JSON schema for the arguments) and the `call_tool`
+  155 tools (name, description, JSON schema for the arguments) and the `call_tool`
   handler routes each call to the right Ozon client method. Clients are pooled per
   `shop_id`, so switching stores reconnects nothing.
 - **`ozon_mcp/client.py`** — two HTTP clients: `OzonSellerClient` (`Client-Id` /
@@ -458,7 +458,7 @@ Non-obvious things:
 | `MCP_AUTH_TOKEN` | empty | Bearer token for `/sse`. Empty = no authentication |
 | `HEALTH_CHECK_INTERVAL_MIN` | `30` | background diagnostics interval, `0` disables it |
 | `PORT` | `8000` | HTTP server port |
-| `OZON_TOOLSETS` | empty | comma-separated tool profiles: `pricing`, `ads`, `catalog`, `orders`, `analytics`, `feedback`, `finance`; empty means all 156 |
+| `OZON_TOOLSETS` | empty | comma-separated tool profiles: `pricing`, `ads`, `catalog`, `orders`, `analytics`, `feedback`, `finance`; empty means all 155 |
 | `OZON_MAX_RESPONSE_CHARS` | `60000` | size-guard threshold for a single response |
 | `DATA_DIR` | `/data` | directory holding `shops.json`, `stats.db`, `.encryption_key` |
 | `OZON_CLIENT_ID`, `OZON_API_KEY` | empty | Seller API keys for the `default` store, if you'd rather not use the UI |
@@ -483,16 +483,30 @@ Non-obvious things:
   |---|---|---|
   | `/v3/posting/fbs/list` | 2026-08-31 | `/v4/posting/fbs/list` — **done in v2.1.0** |
   | `/v2/posting/fbo/list` | 2026-08-31 | `/v3/posting/fbo/list` — **done in v2.1.0** |
-  | `/v3/posting/fbs/unfulfilled/list` | 2026-08-31 | no replacement: filtered out of `/v4/posting/fbs/list` by status — **done in v2.1.0** |
-  | `/v2/posting/fbs/act/create` | 2026-09-07 | `/v1/carriage/create` + `/v1/carriage/approve` — in progress |
-  | `/v3/finance/transaction/list` | 2026-09-08 | `/v1/finance/accrual/by-day` — in progress |
-  | `/v3/finance/transaction/totals` | 2026-09-08 | same — in progress |
+  | `/v3/posting/fbs/unfulfilled/list` | 2026-08-31 | `/v4/posting/fbs/unfulfilled/list` — **done** |
+  | `/v2/posting/fbs/act/create` | 2026-09-07 | `/v1/carriage/create` + `/v1/carriage/approve` — **done in v2.4.5** |
+  | `/v3/finance/transaction/list` | 2026-09-08 | `/v1/finance/accrual/by-day` — **done in v2.4.5** |
+  | `/v3/finance/transaction/totals` | 2026-09-08 | same — **done in v2.4.5** |
+  | `/v1/actions/candidates`, `/v1/actions/products` | 2026-10-19 | `/v2/actions/candidates`, `/v2/actions/products` — **done** |
+  | `/v1/actions/products/activate` | 2026-10-19 | `/v1/actions/products/update` — **done** |
+  | `/v1/actions/products/deactivate` | 2026-10-19 | `/v2/actions/products/deactivate` — **done** |
+  | `/v1/actions/auto-add/products/*` | 2026-10-19 | `/v2/actions/auto-add/products/*` — **done** |
+  | `/v1/supply-order/timeslot/get` | 2026-08-19 | `/v2/supply-order/timeslot/list` — **done** |
+  | `/v1/product/pictures/import` | 2026-10-01 | `/v2/product/pictures/import` — **done** |
+  | `/v2/finance/realization` | 2027-01-17 | `/v1/report/finance/realization/list` + `/v1/report/finance/realization/number/create` + `/v1/report/info` — **done** |
+  | `/v1/finance/cash-flow-statement/list` | 2027-02-03 | `/v1/finance/balance` — **done** |
+  | `/v1/review/list`, `/v1/review/count`, `/v1/review/comment/delete` | no date | `/v2/review/list`, `/v2/review/count`, `/v2/review/comment/delete` — **done** |
 
   `/v4/posting/fbs/list` is not a rename of v3: `postings` sit at the top level
   rather than under `result`, and pagination is cursor-based (`has_next` + `cursor`)
   instead of `offset`.
-- `ozon_finance_cash_flow` and `ozon_finance_accruals` already run on the new paths
-  (`/v1/finance/cash-flow-statement/list`, `/v1/finance/accrual/by-day`).
+  In v4 the request also differs: `sort_dir` instead of `dir`, a `filter.statuses`
+  array instead of `filter.status`.
+- `ozon_finance_cash_flow` returns the same data as `ozon_finance_balance`
+  (`/v1/finance/balance`, 30 days max), `ozon_finance_accruals` runs on
+  `/v1/finance/accrual/by-day`, and `ozon_finance_realization` returns XLSX links.
+- `ozon_actions_activate` also changes the price limit in the product card: Ozon
+  merged the two prices. The currency is RUB unless `currency` is given.
 - `ozon_product_stocks_by_warehouse` uses v2 because v1 is switched off on 2026-04-07.
 - Digital FBS handover acts were removed by Ozon on 2026-03-22 — the regular act
   is used instead.
@@ -520,7 +534,7 @@ ozon-mcp-server/
 ├── DEPLOY.md            # deploying to a dedicated machine, moving data
 ├── docs/                # client connection guides + tool reference
 └── ozon_mcp/
-    ├── server.py        # MCP server: 156 tools, multi-store
+    ├── server.py        # MCP server: 155 tools, multi-store
     ├── client.py        # Seller API + Performance API
     ├── app.py           # FastAPI: SSE, web, auth, health loop
     ├── diagnostics.py   # category probes, degradation detector

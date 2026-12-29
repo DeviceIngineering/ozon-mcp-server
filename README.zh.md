@@ -10,12 +10,12 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-[![MCP tools](https://img.shields.io/badge/MCP%20tools-156-orange.svg)](docs/tools.md)
+[![MCP tools](https://img.shields.io/badge/MCP%20tools-155-orange.svg)](docs/tools.md)
 [![PyPI](https://img.shields.io/pypi/v/ozon-mcp-server.svg)](https://pypi.org/project/ozon-mcp-server/)
 [![Transport](https://img.shields.io/badge/transport-stdio%20%7C%20SSE-lightgrey.svg)](#实现原理)
 
 在与 AI 助手的对话中直接打理你的 Ozon 店铺：价格、促销、广告、订单、退货、评价、
-财务——基于 Ozon Seller API 与 Performance API 的 156 个工具（Ozon 是俄罗斯最大的
+财务——基于 Ozon Seller API 与 Performance API 的 155 个工具（Ozon 是俄罗斯最大的
 电商平台；Seller API 负责商品与经营，Performance API 负责付费广告）。
 专为**经营多家店铺**的卖家设计：每次调用都带 `shop_id`，API 密钥加密保存在你自己的
 服务器上，不会外传。
@@ -25,7 +25,7 @@
 同时也在 Wildberries 上开店？有一套同样的 WB 服务器：
 [wb-mcp-server](https://github.com/DeviceIngineering/wb-mcp-server)。
 
-这是作者自用的生产工具：已经每天使用五个多月，管理约二十个卖家账号，156 个工具。
+这是作者自用的生产工具：已经每天使用五个多月，管理约二十个卖家账号，155 个工具。
 更新在他自己需要时才做，具体含义见[更新与支持](#更新与支持)。
 
 > `docs/` 里各客户端的安装说明目前**只有俄语版**。不过其中的配置都是可直接粘贴的
@@ -366,7 +366,7 @@ Claude Code 不需要这些：它默认开启 tool search，按需加载 schema�
 
 一个 Docker 容器，里面是一个 FastAPI 应用，同时充当 MCP 服务器和网页界面。
 
-- **`ozon_mcp/server.py`**——MCP 服务器本体。`TOOLS` 列表描述全部 156 个工具（名称、
+- **`ozon_mcp/server.py`**——MCP 服务器本体。`TOOLS` 列表描述全部 155 个工具（名称、
   说明、参数的 JSON schema），`call_tool` 处理器把调用路由到对应的 Ozon 客户端方法。
   客户端按 `shop_id` 放在连接池里，因此切换店铺不会重新建连。
 - **`ozon_mcp/client.py`**——两个 HTTP 客户端：`OzonSellerClient`（`Client-Id` /
@@ -426,15 +426,28 @@ Claude Code 不需要这些：它默认开启 tool search，按需加载 schema�
   |---|---|---|
   | `/v3/posting/fbs/list` | 2026-08-31 | `/v4/posting/fbs/list` — **v2.1.0 已完成** |
   | `/v2/posting/fbo/list` | 2026-08-31 | `/v3/posting/fbo/list` — **v2.1.0 已完成** |
-  | `/v3/posting/fbs/unfulfilled/list` | 2026-08-31 | 无直接替代：改为从 `/v4/posting/fbs/list` 按状态筛选 — **v2.1.0 已完成** |
-  | `/v2/posting/fbs/act/create` | 2026-09-07 | `/v1/carriage/create` + `/v1/carriage/approve` — 进行中 |
-  | `/v3/finance/transaction/list` | 2026-09-08 | `/v1/finance/accrual/by-day` — 进行中 |
-  | `/v3/finance/transaction/totals` | 2026-09-08 | 同上 — 进行中 |
+  | `/v3/posting/fbs/unfulfilled/list` | 2026-08-31 | `/v4/posting/fbs/unfulfilled/list` — **已完成** |
+  | `/v2/posting/fbs/act/create` | 2026-09-07 | `/v1/carriage/create` + `/v1/carriage/approve` — **v2.4.5 已完成** |
+  | `/v3/finance/transaction/list` | 2026-09-08 | `/v1/finance/accrual/by-day` — **v2.4.5 已完成** |
+  | `/v3/finance/transaction/totals` | 2026-09-08 | 同上 — **v2.4.5 已完成** |
+  | `/v1/actions/candidates`, `/v1/actions/products` | 2026-10-19 | `/v2/actions/candidates`, `/v2/actions/products` — **已完成** |
+  | `/v1/actions/products/activate` | 2026-10-19 | `/v1/actions/products/update` — **已完成** |
+  | `/v1/actions/products/deactivate` | 2026-10-19 | `/v2/actions/products/deactivate` — **已完成** |
+  | `/v1/actions/auto-add/products/*` | 2026-10-19 | `/v2/actions/auto-add/products/*` — **已完成** |
+  | `/v1/supply-order/timeslot/get` | 2026-08-19 | `/v2/supply-order/timeslot/list` — **已完成** |
+  | `/v1/product/pictures/import` | 2026-10-01 | `/v2/product/pictures/import` — **已完成** |
+  | `/v2/finance/realization` | 2027-01-17 | `/v1/report/finance/realization/list` + `/v1/report/finance/realization/number/create` + `/v1/report/info` — **已完成** |
+  | `/v1/finance/cash-flow-statement/list` | 2027-02-03 | `/v1/finance/balance` — **已完成** |
+  | `/v1/review/list`, `/v1/review/count`, `/v1/review/comment/delete` | 未公布 | `/v2/review/list`, `/v2/review/count`, `/v2/review/comment/delete` — **已完成** |
 
   `/v4/posting/fbs/list` 不是 v3 的改名：`postings` 位于顶层而不是 `result` 之下，
   分页改为游标方式（`has_next` + `cursor`），不再使用 `offset`。
-- `ozon_finance_cash_flow` 和 `ozon_finance_accruals` 已经使用新接口
-  （`/v1/finance/cash-flow-statement/list`、`/v1/finance/accrual/by-day`）。
+  v4 的请求参数也不同：用 `sort_dir` 代替 `dir`，用数组 `filter.statuses` 代替 `filter.status`。
+- `ozon_finance_cash_flow` 与 `ozon_finance_balance` 返回相同数据（`/v1/finance/balance`，
+  最长 30 天）；`ozon_finance_accruals` 使用 `/v1/finance/accrual/by-day`；
+  `ozon_finance_realization` 返回 XLSX 链接。
+- `ozon_actions_activate` 会同时修改商品卡片中的价格上限：Ozon 已将两个价格合并。
+  未传 `currency` 时默认为 RUB。
 - `ozon_product_stocks_by_warehouse` 使用 v2，因为 v1 将于 2026-04-07 停用。
 - FBS 电子交接单已被 Ozon 于 2026-03-22 移除，改用普通交接单。
 - Ozon API 没有「修改评价回复」的方法：只能删除原回复后重新发布。
@@ -458,7 +471,7 @@ ozon-mcp-server/
 ├── DEPLOY.md            # 部署到独立机器、迁移数据
 ├── docs/                # 各客户端接入说明 + 工具清单
 └── ozon_mcp/
-    ├── server.py        # MCP 服务器：156 个工具，多店铺
+    ├── server.py        # MCP 服务器：155 个工具，多店铺
     ├── client.py        # Seller API + Performance API
     ├── app.py           # FastAPI：SSE、网页、鉴权、健康检查循环
     ├── diagnostics.py   # 类别探针、劣化探测

@@ -169,19 +169,26 @@ TOOLS = [
           "[P0] Ozon promotions available now and which goods may be pulled in (акции). Goods in promos can sell below cost."),
     _tool("ozon_actions_candidates",
           "[P0] Candidate goods Ozon PLANS to pull into a promotion; pre-emptive check against selling at a loss (кандидаты в акцию).",
-          {"action_id": {"type": "integer", "description": "action id from ozon_actions_list"}},
+          {"action_id": {"type": "integer", "description": "action id from ozon_actions_list"},
+           "limit": {"type": "integer", "default": 100, "description": "max 100"},
+           "last_id": {"type": "string", "description": "next page, from previous response"}},
           ["action_id"]),
     _tool("ozon_actions_products",
           "[P0] Goods already participating in a promotion, sold at the promo price (товары в акции).",
-          {"action_id": {"type": "integer", "description": "action id"}},
+          {"action_id": {"type": "integer", "description": "action id"},
+           "limit": {"type": "integer", "default": 100, "description": "max 100"},
+           "last_id": {"type": "string", "description": "next page, from previous response"}},
           ["action_id"]),
     _tool("ozon_actions_activate",
-          "[P0] Add goods to a promotion at a given promo price (вступить в акцию).",
+          "[P0] Add goods to a promotion or change their promo price. ALSO CHANGES the price "
+          "limit in the product card. Currency defaults to RUB (вступить в акцию).",
           {"action_id": {"type": "integer"},
-           "products": {"type": "array", "items": {"type": "object", "properties": {"product_id": {"type": "integer"}, "action_price": {"type": "number"}}}}},
+           "products": {"type": "array", "items": {"type": "object", "properties": {"product_id": {"type": "integer"}, "action_price": {"type": "number"},
+                        "currency": {"type": "string", "default": "RUB"}, "stock": {"type": "integer"}}}}},
           ["action_id", "products"]),
     _tool("ozon_actions_deactivate",
-          "[P0] Remove goods from a promotion, e.g. loss-making ones (выйти из акции).",
+          "[P0] Remove goods from a promotion, e.g. loss-making ones (выйти из акции). Elastic/maximum "
+          "boosting: use ozon_actions_activate with action_price at or above the promo limit instead.",
           {"action_id": {"type": "integer"},
            "product_ids": {"type": "array", "items": {"type": "integer"}}},
           ["action_id", "product_ids"]),
@@ -293,7 +300,8 @@ TOOLS = [
           {"date_from": {"type": "string"}, "date_to": {"type": "string"}},
           ["date_from", "date_to"]),
     _tool("ozon_finance_realization",
-          "Monthly realization report, v2 (отчёт о реализации).",
+          "Monthly realization reports as XLSX links; a month may have several. No file yet: poll "
+          "ozon_report_info with the code (отчёт о реализации).",
           {"month": {"type": "integer", "description": "1-12"}, "year": {"type": "integer"}},
           ["month", "year"]),
     _tool("ozon_finance_mutual_settlement",
@@ -309,8 +317,8 @@ TOOLS = [
           {"date_from": {"type": "string", "description": "YYYY-MM-DD"},
            "date_to": {"type": "string", "description": "YYYY-MM-DD"}}),
     _tool("ozon_finance_cash_flow",
-          "Cash flow (движение средств).",
-          {"date_from": {"type": "string"}, "date_to": {"type": "string"}},
+          "Cash flow, same data as ozon_finance_balance; max 30 days (движение средств).",
+          {"date_from": {"type": "string", "description": "YYYY-MM-DD"}, "date_to": {"type": "string"}},
           ["date_from", "date_to"]),
 
     # === P0: РЕЙТИНГ ===
@@ -325,7 +333,8 @@ TOOLS = [
     _tool("ozon_reviews",
           "[P0] Product reviews; negatives cut conversion (отзывы).",
           {"sku": {"type": "array", "items": {"type": "integer"}, "description": "SKU filter"},
-           "limit": {"type": "integer", "default": 50}}),
+           "limit": {"type": "integer", "default": 50, "description": "max 100"},
+           "last_id": {"type": "string", "description": "next page, from previous response"}}),
     _tool("ozon_review_reply",
           "Reply to a review (ответить на отзыв).",
           {"review_id": {"type": "string"}, "text": {"type": "string"}},
@@ -336,8 +345,8 @@ TOOLS = [
           ["review_id"]),
     _tool("ozon_review_reply_delete",
           "Delete a review reply (удалить ответ).",
-          {"review_id": {"type": "string"}, "comment_id": {"type": "string"}},
-          ["review_id", "comment_id"]),
+          {"comment_id": {"type": "string"}, "sku": {"type": "integer", "description": "SKU of the reviewed product"}},
+          ["comment_id", "sku"]),
 
     # === P0: РЕКЛАМА ===
     _tool("ozon_ad_campaigns",
@@ -499,7 +508,8 @@ TOOLS = [
           "Product stock at FBO/FBS warehouses (остатки товаров).",
           {"offer_id": {"type": "array", "items": {"type": "string"}},
            "product_id": {"type": "array", "items": {"type": "integer"}},
-           "limit": {"type": "integer", "default": 100}}),
+           "limit": {"type": "integer", "default": 100},
+           "cursor": {"type": "string", "description": "next-page cursor from previous response"}}),
     _tool("ozon_product_certificates",
           "Product certificates; an expired one blocks the card (сертификаты).",
           {"product_id": {"type": "array", "items": {"type": "integer"}}},
@@ -519,9 +529,11 @@ TOOLS = [
           {"update_offer_id": {"type": "array", "items": {"type": "object"}}},
           ["update_offer_id"]),
     _tool("ozon_product_update_images",
-          "Update product images (изображения).",
-          {"product_id": {"type": "integer"}, "images": {"type": "array", "items": {"type": "string"}}},
-          ["product_id", "images"]),
+          "Replace ALL product images; pass offer_id or product_id. Returns task_id for "
+          "ozon_product_import_info (изображения).",
+          {"offer_id": {"type": "string"}, "product_id": {"type": "integer"},
+           "images": {"type": "array", "items": {"type": "string"}}},
+          ["images"]),
     _tool("ozon_product_description",
           "Product description by offer_id (описание товара).",
           {"offer_id": {"type": "string"}},
@@ -579,7 +591,7 @@ TOOLS = [
           {"posting_number": {"type": "string"}, "packages": {"type": "array", "items": {"type": "object"}}},
           ["posting_number", "packages"]),
     _tool("ozon_orders_fbs_unfulfilled",
-          "Unfulfilled FBS orders awaiting packaging: statuses awaiting_packaging and awaiting_deliver, last 30 days. Cursor pagination when has_next=true (несобранные заказы).",
+          "Unfulfilled FBS orders awaiting packaging: statuses awaiting_packaging and awaiting_deliver, assembly deadline within ±30 days. Cursor pagination when has_next=true (несобранные заказы).",
           {"limit": {"type": "integer", "default": 100},
            "cursor": {"type": "string", "description": "next-page cursor from previous response"}}),
     _tool("ozon_order_fbs_label",
@@ -592,39 +604,37 @@ TOOLS = [
           ["posting_number", "cancel_reason_id"]),
     _tool("ozon_order_fbs_cancel_reasons",
           "FBS cancellation reasons (причины отмены)."),
-    _tool("ozon_order_fbs_act_create",
-          "Create an FBS handover act (акт приёма-передачи). DEPRECATED: Ozon switches this "
-          "endpoint off on 2026-09-07 — use ozon_carriage_create plus ozon_carriage_approve.",
-          {"containers_count": {"type": "integer", "default": 1}}),
     _tool("ozon_finance_accrual_types",
           "Accrual type reference: what each type_id in the finance tools means (справочник начислений).")
 ,
     _tool("ozon_carriage_delivery_list",
           "Delivery methods and their carriages (методы доставки, отгрузки). Source of "
           "delivery_method_id for ozon_carriage_create.",
-          {"limit": {"type": "integer", "default": 50}, "offset": {"type": "integer", "default": 0}}),
+          {"limit": {"type": "integer", "default": 50},
+           "cursor": {"type": "string", "description": "next-page cursor from previous response"}}),
     _tool("ozon_action_auto_add_products",
           "[P0] Goods Ozon will add to a promotion by itself on a given date (автодобавление в акцию).",
           {"action_id": {"type": "integer", "description": "from ozon_actions_list"},
-           "auto_add_date": {"type": "string", "description": "YYYY-MM-DD"},
+           "auto_add_date": {"type": "string", "description": "RFC3339, from auto_add_dates in ozon_actions_list"},
            "limit": {"type": "integer", "default": 50}, "offset": {"type": "integer", "default": 0}},
           ["action_id", "auto_add_date"]),
     _tool("ozon_action_auto_add_candidates",
           "[P0] Candidates for automatic addition to a promotion (кандидаты на автодобавление).",
-          {"action_id": {"type": "integer"}, "auto_add_date": {"type": "string", "description": "YYYY-MM-DD"},
+          {"action_id": {"type": "integer"}, "auto_add_date": {"type": "string", "description": "RFC3339, from auto_add_dates in ozon_actions_list"},
            "limit": {"type": "integer", "default": 50}, "offset": {"type": "integer", "default": 0}},
           ["action_id", "auto_add_date"]),
     _tool("ozon_action_auto_add_delete",
           "[P0] Remove goods from automatic addition to a promotion (убрать из автодобавления).",
-          {"action_id": {"type": "integer"}, "product_ids": {"type": "array", "items": {"type": "integer"}}},
-          ["action_id", "product_ids"]),
+          {"action_id": {"type": "integer"},
+           "auto_add_date": {"type": "string", "description": "RFC3339, from auto_add_dates in ozon_actions_list"},
+           "product_ids": {"type": "array", "items": {"type": "integer"}}},
+          ["action_id", "auto_add_date", "product_ids"]),
     _tool("ozon_carriage_create",
           "Create an FBS carriage — the replacement for the handover act (создать отгрузку). "
           "delivery_method_id is required here on purpose: Ozon accepts an empty body and would "
           "pick postings itself, creating a real carriage.",
           {"delivery_method_id": {"type": "integer", "description": "from ozon_delivery_methods"},
-           "departure_date": {"type": "string", "description": "RFC3339"},
-           "containers_count": {"type": "integer", "default": 1}},
+           "departure_date": {"type": "string", "description": "RFC3339"}},
           ["delivery_method_id"]),
     _tool("ozon_carriage_approve",
           "Approve a carriage, status new to formed (подтвердить отгрузку).",
@@ -661,10 +671,11 @@ TOOLS = [
 
     # === P1: ЗАКАЗЫ FBO ===
     _tool("ozon_orders_fbo",
-          "FBO orders (заказы FBO).",
+          "FBO orders. Cursor pagination: if has_next=true, repeat with cursor from the response (заказы FBO).",
           {"since": {"type": "string", "description": "YYYY-MM-DDT00:00:00Z"},
            "to": {"type": "string"},
-           "limit": {"type": "integer", "default": 50}},
+           "limit": {"type": "integer", "default": 50},
+           "cursor": {"type": "string", "description": "next-page cursor from previous response"}},
           ["since", "to"]),
 
     # === ВОЗВРАТЫ ===
@@ -757,7 +768,8 @@ TOOLS = [
           "Seller FBS warehouses (склады)."),
     _tool("ozon_delivery_methods",
           "Delivery methods (методы доставки).",
-          {"limit": {"type": "integer", "default": 50}}),
+          {"limit": {"type": "integer", "default": 50, "description": "max 100"},
+           "cursor": {"type": "string", "description": "next-page cursor from previous response"}}),
 
     # === ОТЧЁТЫ ===
     _tool("ozon_report_list",
@@ -996,9 +1008,11 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
     if name == "ozon_actions_list":
         return _json(await s.actions_list())
     if name == "ozon_actions_candidates":
-        return _json(await s.actions_candidates(arguments["action_id"], limit=arguments.get("limit", 100)))
+        return _json(await s.actions_candidates(
+            arguments["action_id"], limit=arguments.get("limit", 100), last_id=arguments.get("last_id", "")))
     if name == "ozon_actions_products":
-        return _json(await s.actions_products(arguments["action_id"], limit=arguments.get("limit", 100)))
+        return _json(await s.actions_products(
+            arguments["action_id"], limit=arguments.get("limit", 100), last_id=arguments.get("last_id", "")))
     if name == "ozon_actions_activate":
         return _json(await s.actions_products_activate(arguments["action_id"], arguments["products"]))
     if name == "ozon_actions_deactivate":
@@ -1096,13 +1110,14 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
         return _json(await s.review_list(
             sku=arguments.get("sku"),
             limit=arguments.get("limit", 50),
+            last_id=arguments.get("last_id"),
         ))
     if name == "ozon_review_reply":
         return _json(await s.review_comment_create(arguments["review_id"], arguments["text"]))
     if name == "ozon_review_comments":
         return _json(await s.review_comment_list(arguments["review_id"], limit=arguments.get("limit", 20)))
     if name == "ozon_review_reply_delete":
-        return _json(await s.review_comment_delete(arguments["review_id"], arguments["comment_id"]))
+        return _json(await s.review_comment_delete(arguments["comment_id"], arguments["sku"]))
 
     # === РЕКЛАМА ===
     if name == "ozon_ad_campaigns":
@@ -1225,6 +1240,7 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
             offer_id=arguments.get("offer_id"),
             product_id=arguments.get("product_id"),
             limit=arguments.get("limit", 100),
+            cursor=arguments.get("cursor", ""),
         ))
     if name == "ozon_product_certificates":
         return _json(await s.product_certificate_list(arguments["product_id"]))
@@ -1237,7 +1253,9 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
     if name == "ozon_product_update_offer_id":
         return _json(await s.product_update_offer_id(arguments["update_offer_id"]))
     if name == "ozon_product_update_images":
-        return _json(await s.product_update_images(arguments["product_id"], arguments["images"]))
+        return _json(await s.product_update_images(
+            arguments["images"], offer_id=arguments.get("offer_id", ""),
+            product_id=arguments.get("product_id", 0)))
     if name == "ozon_product_description":
         return _json(await s.product_info_description(arguments["offer_id"]))
     if name == "ozon_product_update_stocks":
@@ -1283,13 +1301,11 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
         return _json(await s.posting_fbs_cancel(arguments["posting_number"], arguments["cancel_reason_id"], arguments.get("cancel_reason_message", "")))
     if name == "ozon_order_fbs_cancel_reasons":
         return _json(await s.posting_fbs_cancel_reasons())
-    if name == "ozon_order_fbs_act_create":
-        return _json(await s.posting_fbs_act_create(arguments.get("containers_count", 1)))
     if name == "ozon_finance_accrual_types":
         return _json(await s.finance_accrual_types())
     if name == "ozon_carriage_delivery_list":
         return _json(await s.carriage_delivery_list(
-            arguments.get("limit", 50), arguments.get("offset", 0)))
+            arguments.get("limit", 50), arguments.get("cursor", "")))
     if name == "ozon_action_auto_add_products":
         return _json(await s.action_auto_add_products(
             arguments["action_id"], arguments["auto_add_date"],
@@ -1300,12 +1316,11 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
             arguments.get("limit", 50), arguments.get("offset", 0)))
     if name == "ozon_action_auto_add_delete":
         return _json(await s.action_auto_add_delete(
-            arguments["action_id"], arguments["product_ids"]))
+            arguments["action_id"], arguments["auto_add_date"], arguments["product_ids"]))
     if name == "ozon_carriage_create":
         return _json(await s.carriage_create(
             arguments["delivery_method_id"],
-            departure_date=arguments.get("departure_date", ""),
-            containers_count=arguments.get("containers_count", 1)))
+            departure_date=arguments.get("departure_date", "")))
     if name == "ozon_carriage_approve":
         return _json(await s.carriage_approve(arguments["carriage_id"]))
     if name == "ozon_order_fbs_act_status":
@@ -1328,6 +1343,7 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
         return _json(await s.posting_fbo_list(
             arguments["since"], arguments["to"],
             limit=arguments.get("limit", 50),
+            cursor=arguments.get("cursor", ""),
         ))
 
     # === ВОЗВРАТЫ ===
@@ -1388,7 +1404,8 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
     if name == "ozon_warehouse_list":
         return _json(await s.warehouse_list())
     if name == "ozon_delivery_methods":
-        return _json(await s.delivery_method_list(limit=arguments.get("limit", 50)))
+        return _json(await s.delivery_method_list(
+            limit=arguments.get("limit", 50), cursor=arguments.get("cursor", "")))
 
     # === ОТЧЁТЫ ===
     if name == "ozon_report_list":
