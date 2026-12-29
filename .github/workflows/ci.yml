@@ -44,10 +44,16 @@ jobs:
 
       - name: Сервер отвечает на initialize по stdio
         run: |
-          printf '%s\n' \
-            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
-            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+          # stdin держим открытым до ответа: по EOF SDK mcp отменяет незавершённые
+          # запросы, и ответ на tools/list иногда терялся (гонка, не ошибка сервера).
+          : > out.json
+          {
+            printf '%s\n' \
+              '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
+              '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+              '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+            for _ in $(seq 60); do grep -q '"id":2' out.json && break; sleep 0.5; done
+          } \
             | timeout 60 docker run --rm -i ozon-mcp-server:ci ozon-mcp > out.json
           grep -q '"name":"ozon-mcp-server"' out.json
           python -c "import json,sys;t=[json.loads(l)['result']['tools'] for l in open('out.json') if '\"id\":2' in l][0];print('инструментов в каталоге:',len(t));sys.exit(0 if len(t)>100 else 1)"
