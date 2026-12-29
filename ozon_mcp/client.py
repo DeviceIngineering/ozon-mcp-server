@@ -1231,6 +1231,66 @@ class OzonPerformanceClient:
             params["state"] = state
         return await self._get("/api/client/campaign", params)
 
+    async def campaigns_list_all(self, campaign_ids: list[int] | None = None,
+                                 adv_object_type: str | None = None,
+                                 state: str | None = None,
+                                 page_size: int = 100, max_pages: int = 50) -> dict:
+        """Все страницы GET /api/client/campaign с честным признаком полноты.
+
+        В ответе Ozon нет ни total, ни has_next, а страница за последней может
+        вернуть ошибку HTTP вместо пустого list (issue #8). Поэтому список считается
+        полным, только если:
+          * пришла пустая страница;
+          * найдены все запрошенные campaign_ids;
+          * после НЕПОЛНОЙ страницы следующая ответила 400 или 404.
+        Одной неполной страницы мало: Ozon мог молча урезать pageSize.
+        Ошибка после полной страницы, 401/403/429, 5xx и обрыв сети ничего не говорят
+        о конце списка: собранное возвращается с pagination.complete = false.
+        Ошибка на первой странице пробрасывается как есть.
+        """
+        wanted = {str(c) for c in campaign_ids or []}
+        found: dict[str, dict] = {}
+        result: dict[str, Any] = {}
+        previous_size = 0
+
+        def done(pages: int, reason: str = "") -> dict:
+            info: dict[str, Any] = {"complete": not reason, "pages": pages}
+            if reason:
+                info["reason"] = reason
+            return {**result, "list": list(found.values()), "pagination": info}
+
+        for page in range(1, max_pages + 1):
+            try:
+                data = await self.campaigns_list(campaign_ids, adv_object_type, state,
+                                                 page=page, page_size=page_size)
+            except httpx.HTTPStatusError as e:
+                if page == 1:
+                    raise
+                status = e.response.status_code
+                if status in (400, 404) and previous_size < page_size:
+                    return done(page - 1)
+                return done(page - 1, f"страница {page}: HTTP {status} {e.response.text[:200]}".strip())
+            except httpx.RequestError as e:
+                if page == 1:
+                    raise
+                return done(page - 1, f"страница {page}: {type(e).__name__}")
+
+            if page == 1:
+                result = data
+            items = data.get("list") or []
+            if not items:
+                return done(page)
+            before = len(found)
+            for item in items:
+                found.setdefault(str(item.get("id")), item)
+            if wanted and wanted <= found.keys():
+                return done(page)
+            if len(found) == before:
+                return done(page, f"страница {page} повторяет уже полученные кампании")
+            previous_size = len(items)
+
+        return done(max_pages, f"достигнут предел в {max_pages} страниц")
+
     async def campaign_create(self, title: str, placement: str = "PLACEMENT_SEARCH_AND_CATEGORY",
                               autopilot_strategy: str = "MAX_CLICKS",
                               daily_budget_rub: float = 0, weekly_budget_rub: float = 0,
