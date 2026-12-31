@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 Русская версия истории изменений живёт в README.ru.md и в заметках проекта.
 
+## [Unreleased]
+
+Every Seller API call was checked against the OpenAPI schema published on
+docs.ozon.ru as of 2026-12-29 (follow-up to issue #6).
+
+### Fixed
+- `ozon_orders_fbs` ignored its status filter, and `ozon_orders_fbs_unfulfilled` had no
+  valid one: `/v4/posting/fbs/list` expects `filter.statuses` and `sort_dir`, not
+  `filter.status` and `dir`. Unfulfilled orders now come from
+  `/v4/posting/fbs/unfulfilled/list`, filtered by assembly deadline.
+- `ozon_orders_fbo`, `ozon_delivery_methods`, `ozon_carriage_delivery_list` and
+  `ozon_product_stocks` could not go past the first page: these endpoints take `cursor`.
+
+### Changed
+- Promotions moved to the endpoints that replaced v1 on 2026-10-19: `/v2/actions/*`,
+  `/v1/actions/products/update` and `/v2/actions/auto-add/products/*`. Prices in
+  responses are now `{amount, currency}` objects and there is no `result` wrapper.
+  `ozon_actions_activate` also changes the price limit in the product card.
+- `ozon_action_auto_add_delete` requires `auto_add_date`.
+- `ozon_product_update_images` uses `/v2/product/pictures/import`, accepts `offer_id`
+  or `product_id`, and returns a `task_id`.
+- `ozon_supply_order_timeslots` uses `/v2/supply-order/timeslot/list`.
+- Reviews use `/v2/review/*`; `ozon_review_reply_delete` takes `comment_id` and `sku`.
+- `ozon_finance_realization` returns XLSX report links: `/v2/finance/realization` is
+  switched off on 2027-01-17 and has no reports generated after 2026-11-01.
+- `ozon_finance_cash_flow` returns `/v1/finance/balance` data, 30 days max: the old
+  endpoint is switched off on 2027-02-03.
+
+### Removed
+- `ozon_order_fbs_act_create`: switched off on 2026-09-07, use `ozon_carriage_create`
+  and `ozon_carriage_approve`. 156 tools → 155.
+- `containers_count` in `ozon_carriage_create`: the endpoint has no such field.
+
 ## [2.5.2] — 2026-09-05
 
 ### Fixed

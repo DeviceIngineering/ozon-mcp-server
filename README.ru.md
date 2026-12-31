@@ -10,12 +10,12 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-[![MCP tools](https://img.shields.io/badge/MCP%20tools-156-orange.svg)](docs/tools.md)
+[![MCP tools](https://img.shields.io/badge/MCP%20tools-155-orange.svg)](docs/tools.md)
 [![Transport](https://img.shields.io/badge/transport-stdio%20%7C%20SSE-lightgrey.svg)](#как-это-устроено)
 [![PyPI](https://img.shields.io/pypi/v/ozon-mcp-server.svg)](https://pypi.org/project/ozon-mcp-server/)
 
 Управляйте магазинами Ozon прямо из чата с ИИ-ассистентом: цены, акции, реклама,
-заказы, возвраты, отзывы, финансы — 156 инструментов поверх Ozon Seller API и
+заказы, возвраты, отзывы, финансы — 155 инструментов поверх Ozon Seller API и
 Performance API.
 Для продавцов, у которых **несколько магазинов**: каждый вызов принимает `shop_id`,
 ключи хранятся зашифрованными на вашем сервере, наружу ничего не уходит.
@@ -27,7 +27,7 @@ Performance API.
 [wb-mcp-server](https://github.com/DeviceIngineering/wb-mcp-server).
 
 Это личный рабочий инструмент автора: больше пяти месяцев ежедневной работы,
-порядка двадцати кабинетов, 156 инструментов. Обновляется он по мере собственной
+порядка двадцати кабинетов, 155 инструментов. Обновляется он по мере собственной
 необходимости автора — подробности в разделе
 [«Обновления и поддержка»](#обновления-и-поддержка).
 
@@ -362,7 +362,7 @@ claude mcp add --transport sse ozon http://localhost:8000/sse \
 Заметки приходят отдельными блоками ответа, а не полем внутри JSON: у части ручек
 Ozon верхний уровень — массив, и обёртка сломала бы привычные пути к данным.
 
-**Профили инструментов.** Клиенту без tool search каталог из 156 инструментов
+**Профили инструментов.** Клиенту без tool search каталог из 155 инструментов
 обходится в 12 700 токенов на каждый запрос. `OZON_TOOLSETS` оставляет только нужные
 профили — они нарезаны по рабочим задачам, а не по разделам документации Ozon, потому
 что аудит акций требует одновременно акций, цен и карантина:
@@ -464,15 +464,29 @@ Ozon верхний уровень — массив, и обёртка слом�
   |---|---|---|
   | `/v3/posting/fbs/list` | 31.08.2026 | `/v4/posting/fbs/list` — **сделано в v2.1.0** |
   | `/v2/posting/fbo/list` | 31.08.2026 | `/v3/posting/fbo/list` — **сделано в v2.1.0** |
-  | `/v3/posting/fbs/unfulfilled/list` | 31.08.2026 | замены нет: отбор из `/v4/posting/fbs/list` по статусам — **сделано в v2.1.0** |
-  | `/v2/posting/fbs/act/create` | 07.09.2026 | `/v1/carriage/create` + `/v1/carriage/approve` — в работе |
-  | `/v3/finance/transaction/list` | 08.09.2026 | `/v1/finance/accrual/by-day` — в работе |
-  | `/v3/finance/transaction/totals` | 08.09.2026 | то же — в работе |
+  | `/v3/posting/fbs/unfulfilled/list` | 31.08.2026 | `/v4/posting/fbs/unfulfilled/list` — **сделано** |
+  | `/v2/posting/fbs/act/create` | 07.09.2026 | `/v1/carriage/create` + `/v1/carriage/approve` — **сделано в v2.4.5** |
+  | `/v3/finance/transaction/list` | 08.09.2026 | `/v1/finance/accrual/by-day` — **сделано в v2.4.5** |
+  | `/v3/finance/transaction/totals` | 08.09.2026 | то же — **сделано в v2.4.5** |
+  | `/v1/actions/candidates`, `/v1/actions/products` | 19.10.2026 | `/v2/actions/candidates`, `/v2/actions/products` — **сделано** |
+  | `/v1/actions/products/activate` | 19.10.2026 | `/v1/actions/products/update` — **сделано** |
+  | `/v1/actions/products/deactivate` | 19.10.2026 | `/v2/actions/products/deactivate` — **сделано** |
+  | `/v1/actions/auto-add/products/*` | 19.10.2026 | `/v2/actions/auto-add/products/*` — **сделано** |
+  | `/v1/supply-order/timeslot/get` | 19.08.2026 | `/v2/supply-order/timeslot/list` — **сделано** |
+  | `/v1/product/pictures/import` | 01.10.2026 | `/v2/product/pictures/import` — **сделано** |
+  | `/v2/finance/realization` | 17.01.2027 | `/v1/report/finance/realization/list` + `/v1/report/finance/realization/number/create` + `/v1/report/info` — **сделано** |
+  | `/v1/finance/cash-flow-statement/list` | 03.02.2027 | `/v1/finance/balance` — **сделано** |
+  | `/v1/review/list`, `/v1/review/count`, `/v1/review/comment/delete` | без даты | `/v2/review/list`, `/v2/review/count`, `/v2/review/comment/delete` — **сделано** |
 
   `/v4/posting/fbs/list` — не переименование v3: `postings` лежат на верхнем уровне,
   а не под `result`, и пагинация курсорная (`has_next` + `cursor`) вместо `offset`.
-- `ozon_finance_cash_flow` и `ozon_finance_accruals` уже работают на новых путях
-  (`/v1/finance/cash-flow-statement/list`, `/v1/finance/accrual/by-day`).
+  Запрос в v4 тоже другой: `sort_dir` вместо `dir`, массив `filter.statuses` вместо
+  `filter.status`.
+- `ozon_finance_cash_flow` отдаёт то же, что `ozon_finance_balance`
+  (`/v1/finance/balance`, не больше 30 дней), `ozon_finance_accruals` работает на
+  `/v1/finance/accrual/by-day`, а `ozon_finance_realization` возвращает ссылки на XLSX.
+- `ozon_actions_activate` меняет и предельную цену в карточке товара: Ozon объединил
+  эти цены. Валюта — RUB, если не передать `currency`.
 - `ozon_product_stocks_by_warehouse` использует v2, потому что v1 отключается 07.04.2026.
 - Цифровые акты приёма-передачи FBS удалены Ozon 22.03.2026 — используется обычный акт.
 - Метода «обновить ответ на отзыв» в Ozon API нет: ответ удаляется и создаётся заново.
@@ -497,7 +511,7 @@ ozon-mcp-server/
 ├── DEPLOY.md            # деплой на отдельную машину, перенос данных
 ├── docs/                # подключение клиентов + справочник инструментов
 └── ozon_mcp/
-    ├── server.py        # MCP-сервер: 156 инструментов, мульти-магазин
+    ├── server.py        # MCP-сервер: 155 инструментов, мульти-магазин
     ├── client.py        # Seller API + Performance API
     ├── app.py           # FastAPI: SSE, веб, авторизация, health-loop
     ├── diagnostics.py   # пробы категорий, детектор деградаций
