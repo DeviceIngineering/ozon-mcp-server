@@ -341,7 +341,7 @@ TOOLS = [
 
     # === P0: РЕКЛАМА ===
     _tool("ozon_ad_campaigns",
-          "[P0] Ad campaigns: budgets in micro-rubles (1000000 = 1₽), statuses. adv_object_type: SKU | SEARCH_PROMO | BANNER. state: CAMPAIGN_STATE_RUNNING | _STOPPED | _INACTIVE (реклама, кампании).",
+          "[P0] Ad campaigns: budgets in micro-rubles (1000000 = 1₽), statuses. Reads all pages; pagination.complete=false means the list may be partial. adv_object_type: SKU | SEARCH_PROMO | BANNER. state: CAMPAIGN_STATE_RUNNING | _STOPPED | _INACTIVE (реклама, кампании).",
           {"campaign_ids": {"type": "array", "items": {"type": "integer"}, "description": "filter"},
            "adv_object_type": {"type": "string", "description": "type filter"},
            "state": {"type": "string", "description": "status filter"}}),
@@ -1107,7 +1107,7 @@ async def _call_tool_impl(name: str, arguments: dict) -> list[TextContent]:
     # === РЕКЛАМА ===
     if name == "ozon_ad_campaigns":
         p = _get_perf(shop_id)
-        return _json(await p.campaigns_list(
+        return _json(await p.campaigns_list_all(
             campaign_ids=arguments.get("campaign_ids"),
             adv_object_type=arguments.get("adv_object_type"),
             state=arguments.get("state"),

@@ -136,6 +136,14 @@ def truncation_note(name: str, arguments: dict, data: Any) -> str | None:
             f'выводы по всему ассортименту.')
 
 
+def incomplete_note(data: Any) -> str | None:
+    """Предупредить, если обход страниц не дошёл до подтверждённого конца."""
+    if _dig(data, ("pagination", "complete")) is not False:
+        return None
+    return (f'Список может быть неполным: {_dig(data, ("pagination", "reason"))}. '
+            f'Не делайте по нему выводов обо всех записях; повторите запрос или сузьте фильтр.')
+
+
 def _longest_list(data: Any, path: tuple[str, ...] = ()) -> tuple[tuple[str, ...], list | None]:
     best_path: tuple[str, ...] = ()
     best: list | None = None
@@ -181,8 +189,16 @@ def shape(name: str, arguments: dict, data: Any) -> tuple[Any, list[str]]:
     if note:
         notes.append(note)
 
+    note = incomplete_note(data)
+    if note:
+        notes.append(note)
+
     data, note = guard_size(data)
     if note:
         notes.append(note)
+        # Список собран целиком, но урезан здесь: complete = true стал бы неправдой.
+        if _dig(data, ("pagination", "complete")) is True:
+            data = _put(data, ("pagination",), {
+                **data["pagination"], "complete": False, "reason": "список урезан по размеру ответа"})
 
     return data, notes
